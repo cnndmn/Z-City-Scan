@@ -1,0 +1,19 @@
+{
+    "title": "ZCity Scan Terminals",
+    "type": "weapon",
+    "tags": [
+        "fun",
+        "roleplay"
+    ],
+    "ignore": [
+        "*.md",
+        "**/*.md",
+        ".github",
+        ".github/*",
+        ".github/**",
+        ".gitignore",
+        ".gitattributes",
+        ".editorconfig",
+        "LICENSE"
+    ]
+}

@@ -1,0 +1,21 @@
+# GMA / 打包产物
+*.gma
+*.gma.bak
+build/
+dist/
+
+# 编辑器
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 日志与临时文件
+*.log
+*.tmp
+tmp/
