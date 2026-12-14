@@ -1,6 +1,6 @@
 # Credits / 致谢
 
-本插件能运行，依赖以下项目与作者的工作。模型与材质**不在本仓库内**，仅以路径字符串引用。
+本插件能运行，依赖以下项目与作者的工作。模型、材质与音效**不在本仓库内**，仅以路径字符串引用。
 
 ## 本项目
 
@@ -22,6 +22,8 @@
 |---|---|---|
 | 平板模型 | `models/nirrti/tablet/tablet_sfm.mdl` | Nirrti，来自 Z-City content |
 | 对讲机模型 | `models/sirgibs/ragdoll/css/terror_arctic_radio.mdl` | sirgibs，来自 Z-City content |
+| 蓄力音效 | `npc/manhack/mh_blade_loop1.wav` | Half-Life 2（Valve），随 GMod 提供 |
+| 扫描音效 | `npc/combine_gunship/engine_whine_loop1.wav` | Half-Life 2（Valve），随 GMod 提供 |
 
 上述资源的版权归原作者所有，并适用其各自发布页的授权条款；本仓库仅以路径字符串引用，不打包、不再分发。
 

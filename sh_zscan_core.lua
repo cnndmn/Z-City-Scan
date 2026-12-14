@@ -2,18 +2,24 @@
 -- 常量 / 布娃娃辅助 / 武器分类 / 阵营判定 / 颜色判定 / 网络字符串 / 客户端渲染
 
 -- ===== 扫描参数（hammer 单位，1 单位 ≈ 1cm） =====
-SCAN_RADIUS         = 10000   -- 100m（便携/腕表：侦测 + 标记半径）
-SCAN_RADIUS_DESKTOP = 11100   -- 111m（台式端：侦测 + 标记半径）
-SCAN_HOLD      = 8       -- 台式：左键长按启动时间
-SCAN_DURATION  = 8       -- 台式：扫描持续
-SCAN_REFRESH   = 0.1     -- 台式：实时监测间隔
-SCAN_COOLDOWN  = 4       -- 台式：一次扫描结束后的冷却（秒）
+SCAN_RADIUS         = 6100   -- 61m（腕表：侦测半径）
+SCAN_RADIUS_DESKTOP = 6700   -- 67m（平板：侦测半径）
+SCAN_HOLD      = 11      -- 平板：蓄力时间
+SCAN_DURATION  = 5       -- 快照标记淡出时间
+SCAN_COOLDOWN  = 22      -- 平板：冷却
+SCAN_REPEAT    = 5       -- 平板：第一次扫描后 5 秒再扫一次
 
 -- ===== 腕表参数 =====
-ZWATCH_CHARGE   = 6      -- 腕表：自动蓄力时长（后台蓄力，可持其他武器/空手）
-ZWATCH_DURATION = 2      -- 腕表：扫描持续
-ZWATCH_REFRESH  = 0.5    -- 腕表：刷新间隔
-ZWATCH_COOLDOWN = 3      -- 腕表：一次扫描结束后的冷却（秒）
+ZWATCH_CHARGE   = 10     -- 腕表：蓄力
+ZWATCH_DURATION = 5      -- 腕表：快照淡出
+ZWATCH_COOLDOWN = 20     -- 腕表：冷却
+
+-- 扫描 / 蓄力音效（引用 HL2 自带，不新增素材）
+ZSCAN_SCAN_SOUND   = "npc/combine_gunship/engine_whine_loop1.wav"
+ZSCAN_CHARGE_SOUND = "npc/manhack/mh_blade_loop1.wav"
+-- 音调（100 = 原始音高）：蓄力升一档、开扫降一档
+ZSCAN_CHARGE_PITCH = 110
+ZSCAN_SCAN_PITCH   = 90
 
 -- 三色编码：0=红 1=黄 2=绿
 COLOR_RED, COLOR_YELLOW, COLOR_GREEN = 0, 1, 2
@@ -337,7 +343,10 @@ if CLIENT then
 			local col = net.ReadUInt(2)
 			local marked = net.ReadBool()
 			if IsValid(e) then
-				ScanData[e:EntIndex()] = { ent = e, pos = pos, name = name, col = col, marked = marked }
+				ScanData[e:EntIndex()] = {
+					ent = e, pos = pos, name = name, col = col, marked = marked,
+					time = CurTime() + SCAN_DURATION,
+				}
 				count = count + 1
 			end
 		end
@@ -350,12 +359,11 @@ if CLIENT then
 			ScanEndClient = CurTime() + SCAN_DURATION
 			Charge = 0   -- 开始扫描时立刻隐藏蓄力条（限流后最后一包可能停在 <1 的进度）
 		end
-		if not Scanning and not Receiving then ScanData = {}; Charge = 0 end
+Charge = 0
 	end)
 
 	net.Receive("zscan_view", function()
 		Receiving = net.ReadBool()
-		if not Receiving and not Scanning then ScanData = {} end  -- 断开共享视野时清空
 	end)
 
 	net.Receive("zscan_charge", function()
@@ -403,13 +411,10 @@ if CLIENT then
 		end
 
 		if Scanning then
-			local remain = math.max(0, ScanEndClient - CurTime())
 			draw.SimpleText("SCAN ACTIVE — " .. table.Count(ScanData) .. " targets",
 				"DermaDefault", ScrW() / 2, ScrH() - 150, Color(120, 255, 120), TEXT_ALIGN_CENTER)
-			draw.SimpleText("DETECTION ENDS IN " .. string.format("%.1f", remain) .. "s",
-				"DermaDefault", ScrW() / 2, ScrH() - 168, Color(255, 200, 80), TEXT_ALIGN_CENTER)
 			draw.SimpleText("Right-click a unit to mark / unmark friendly",
-				"DermaDefault", ScrW() / 2, ScrH() - 186, Color(200, 200, 200), TEXT_ALIGN_CENTER)
+				"DermaDefault", ScrW() / 2, ScrH() - 168, Color(200, 200, 200), TEXT_ALIGN_CENTER)
 		elseif Receiving then
 			draw.SimpleText("RECEIVING SHARED SCAN",
 				"DermaDefault", ScrW() / 2, ScrH() - 150, Color(120, 200, 255), TEXT_ALIGN_CENTER)
@@ -426,35 +431,28 @@ if CLIENT then
 		-- 否则透视标记会被重复绘制，出现重影 / 半透明闪烁。
 		if bDrawingDepth or bDrawingSkybox then return end
 		if not ZScanZCityReady() then return end
-		if not (Scanning or Receiving or ZSCAN_CLIENT_RENDER) then return end
 		local lp = LocalPlayer()
 		if not IsValid(lp) or not lp:Alive() then return end
 
-		cam.IgnoreZ(true)
-		local ang = lp:EyeAngles()
-		ang:RotateAroundAxis(ang:Right(), 90)
-		ang:RotateAroundAxis(ang:Up(), -90)
-
+		local hasFade = false
 		for _, d in pairs(ScanData) do
-			local ent = d.ent
-			if IsValid(ent) then
-				local pos = ent:GetPos()
+			if (d.time or 0) > CurTime() then hasFade = true break end
+		end
+		if not (Scanning or Receiving or ZSCAN_CLIENT_RENDER or hasFade) then return end
+
+		cam.IgnoreZ(true)
+		for _, d in pairs(ScanData) do
+			local remain = math.max(0, (d.time or 0) - CurTime())
+			if remain > 0 then
+				local pos = d.pos or (IsValid(d.ent) and d.ent:GetPos() or Vector())
+				local alpha = math.Clamp(remain / SCAN_DURATION, 0, 1)
 				local col = COL[d.col] or COL[COLOR_YELLOW]
+				local drawCol = Color(col.r, col.g, col.b, alpha * 255)
 
-				-- 线框球（穿透墙体）
-				render.DrawWireframeSphere(pos + Vector(0, 0, 30), 22, 8, 8, col, true)
-
-				-- 朝向相机的文字标签
-				cam.Start3D2D(pos + Vector(0, 0, 58), ang, 0.22)
-					local name = d.name or (ent:IsPlayer() and ent:Nick() or ent:GetClass())
-					local dist = math.Round(ScanEntityOf(lp):GetPos():Distance(pos))
-					local label = name .. "  " .. dist .. "u" .. (d.marked and "  [FRIEND]" or "")
-					draw.SimpleTextOutlined(label, "DermaDefault", 0, 0, col,
-						TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, 255))
-				cam.End3D2D()
+				-- 快照位置，5 秒淡出；不跟踪、不显示名称
+				render.DrawWireframeSphere(pos + Vector(0, 0, 30), 22, 8, 8, drawCol, true)
 			end
 		end
-
 		cam.IgnoreZ(false)
 	end)
 end

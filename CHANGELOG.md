@@ -2,6 +2,19 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.2.0] - 2026-12-14
+
+### 变更
+
+- 扫描改为**快照模式**：扫描瞬间记录范围内目标位置，透视标记在 `SCAN_DURATION` 内淡出，不再实时跟踪、不再显示名称标签。
+- 参数调整：台式半径 67m / 蓄力 11s / 冷却 22s，首次扫描 5 秒后补一次快照；腕表半径 61m / 蓄力 10s / 冷却 20s；快照淡出 5s。
+- 移除 `SCAN_REFRESH` / `ZWATCH_REFRESH` 实时刷新常量。
+
+### 新增
+
+- 音效：蓄力开始播放 `ZSCAN_CHARGE_SOUND`（音调 `ZSCAN_CHARGE_PITCH = 110`，升一档），开始扫描 / 补扫播放 `ZSCAN_SCAN_SOUND`（音调 `ZSCAN_SCAN_PITCH = 90`，降一档）；台式与腕表一致，腕表补上开扫音效。音效为 HL2 自带文件，不新增素材。
+- README 同步当前参数、快照模式与音效说明。
+
 ## [1.1.0] - 2026-12-01
 
 ### 修复

@@ -44,18 +44,7 @@ function SWEP:Think()
 	local owner = self:GetOwner()
 	if not IsValid(owner) then return end
 
-	if self.Scanning then
-		if CurTime() >= self.ScanEnd then
-			self:StopScan(true)
-			return
-		end
-		-- 实时监测：每 SCAN_REFRESH 秒刷新一次状态（位置在客户端逐帧实时）
-		if CurTime() - (self.LastScan or 0) >= SCAN_REFRESH then
-			self.LastScan = CurTime()
-			self:DoScan()
-		end
-		return
-	end
+	if self.Scanning then return end   -- 快照扫描由 StartScan 的 5 秒定时器负责
 
 	-- 冷却中：不响应左键蓄力，避免冷却被长按绕过
 	if CurTime() < (self.CooldownEnd or 0) then
@@ -77,6 +66,7 @@ function SWEP:Think()
 			self.ChargeStart = CurTime()
 			self.LastSec = -1
 			self.NextChargeSend = 0   -- 起始帧立即发包，进度条不延迟
+			if IsValid(owner) then owner:EmitSound(ZSCAN_CHARGE_SOUND, 75, ZSCAN_CHARGE_PITCH) end
 		end
 
 		local t = CurTime() - self.ChargeStart
@@ -135,6 +125,28 @@ function SWEP:StartScan()
 	net.Start("zscan_state"); net.WriteBool(true); net.Send(owner)
 
 	self:DoScan()
+	if IsValid(owner) then owner:EmitSound(ZSCAN_SCAN_SOUND, 75, ZSCAN_SCAN_PITCH) end
+
+	timer.Simple(SCAN_REPEAT, function()
+		if not IsValid(self) or not self.Scanning then return end
+		self:DoScan()
+		local o = self:GetOwner()
+		if IsValid(o) then o:EmitSound(ZSCAN_SCAN_SOUND, 75, ZSCAN_SCAN_PITCH) end
+		self:FinishScan()
+	end)
+end
+
+function SWEP:FinishScan()
+	if not self.Scanning then return end
+	self.Scanning = false
+	self.ScanEnd = 0
+	self.CooldownEnd = CurTime() + SCAN_COOLDOWN
+	local owner = self:GetOwner()
+	if IsValid(owner) then
+		net.Start("zscan_state"); net.WriteBool(false); net.Send(owner)
+		net.Start("zscan_charge"); net.WriteFloat(0); net.Send(owner)
+		net.Start("zscan_cooldown"); net.WriteFloat(SCAN_COOLDOWN); net.Send(owner)
+	end
 end
 
 function SWEP:StopScan(natural)
@@ -251,6 +263,7 @@ function SWEP:DoScan()
 			local vis = (e:IsPlayer() and ScanEntityOf(e)) or e
 			list[#list + 1] = {
 				ent    = vis,
+				pos    = vis:GetPos(),
 				name   = e:IsPlayer() and e:Nick() or e:GetClass(),
 				col    = ClassifyTarget(e, owner, self.Marks, fm),
 				marked = self.Marks[e] == true,
@@ -270,6 +283,7 @@ function SWEP:DoScan()
 					local vis = (e:IsPlayer() and ScanEntityOf(e)) or e
 					share[#share + 1] = {
 						ent    = vis,
+						pos    = vis:GetPos(),
 						name   = e:IsPlayer() and e:Nick() or e:GetClass(),
 						col    = ClassifyTarget(e, owner, self.Marks, fm),
 						marked = self.Marks[e] == true,
@@ -319,7 +333,7 @@ function SWEP:SendScanData(recipient, list, scanner)
 	for i = 1, #send do
 		local d = send[i]
 		net.WriteEntity(d.ent)
-		net.WriteVector(d.ent:GetPos())
+		net.WriteVector(d.pos or d.ent:GetPos())
 		net.WriteString(d.name or "")
 		net.WriteUInt(d.col, 2)
 		net.WriteBool(d.marked)
@@ -379,7 +393,7 @@ function SWEP:SecondaryAttack()
 			self:SendMsg(ent, "You were marked friendly. Shared vision active.")
 		end
 	end
-	if self.Scanning then self:DoScan() end  -- 仅扫描中刷新共享视野；非扫描时仅记录标记
+	-- 快照模式：标记只记录颜色，不再触发重新扫描/跟踪
 end
 
 function SWEP:OnRemove()
