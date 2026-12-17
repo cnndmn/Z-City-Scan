@@ -1,6 +1,23 @@
 if SERVER then AddCSLuaFile("shared.lua") AddCSLuaFile("cl_init.lua") end
 include("shared.lua")
 
+-- 两个音效都是 HL2 的 _loop 文件，EmitSound 后不会自然停；所有终止路径都要显式 StopSound
+local function StopSounds(ply)
+	if not IsValid(ply) then return end
+	ply:StopSound(ZSCAN_CHARGE_SOUND)
+	ply:StopSound(ZSCAN_SCAN_SOUND)
+end
+
+-- 炮艇待机音是 _loop 文件：先掐掉上一次残留，播一次短暂提示后自动停，不会一轮扫描里老响
+local function PlayScanSound(ply)
+	if not IsValid(ply) then return end
+	ply:StopSound(ZSCAN_SCAN_SOUND)
+	ply:EmitSound(ZSCAN_SCAN_SOUND, 75, ZSCAN_SCAN_PITCH)
+	timer.Simple(1.5, function()
+		if IsValid(ply) then ply:StopSound(ZSCAN_SCAN_SOUND) end
+	end)
+end
+
 SWEP.Primary.ClipSize        = -1
 SWEP.Primary.DefaultClip     = -1
 SWEP.Primary.Automatic       = true
@@ -51,6 +68,7 @@ function SWEP:Think()
 		if self.Charging then
 			self.Charging = false
 			self.LastSec = -1
+			StopSounds(owner)
 			net.Start("zscan_charge")
 			net.WriteFloat(0)
 			net.Send(owner)
@@ -81,12 +99,14 @@ function SWEP:Think()
 
 		if t >= SCAN_HOLD then
 			self.Charging = false
+			StopSounds(owner)   -- 蓄满立刻停蓄力音，随后开扫音接管
 			self:StartScan()
 		end
 	else
 		if self.Charging then
 			self.Charging = false
 			self.LastSec = -1
+			StopSounds(owner)   -- 中途松开左键也立刻停
 			net.Start("zscan_charge")
 			net.WriteFloat(0)
 			net.Send(owner)
@@ -125,13 +145,13 @@ function SWEP:StartScan()
 	net.Start("zscan_state"); net.WriteBool(true); net.Send(owner)
 
 	self:DoScan()
-	if IsValid(owner) then owner:EmitSound(ZSCAN_SCAN_SOUND, 75, ZSCAN_SCAN_PITCH) end
+	PlayScanSound(owner)
 
 	timer.Simple(SCAN_REPEAT, function()
 		if not IsValid(self) or not self.Scanning then return end
 		self:DoScan()
 		local o = self:GetOwner()
-		if IsValid(o) then o:EmitSound(ZSCAN_SCAN_SOUND, 75, ZSCAN_SCAN_PITCH) end
+		PlayScanSound(o)   -- 第二次快照：再播一次，仍只响 1.5 秒
 		self:FinishScan()
 	end)
 end
@@ -143,6 +163,8 @@ function SWEP:FinishScan()
 	self.CooldownEnd = CurTime() + SCAN_COOLDOWN
 	local owner = self:GetOwner()
 	if IsValid(owner) then
+		-- 扫描音由 PlayScanSound 的 1.5 秒定时器收尾；这里只停可能残留的蓄力音
+		owner:StopSound(ZSCAN_CHARGE_SOUND)
 		net.Start("zscan_state"); net.WriteBool(false); net.Send(owner)
 		net.Start("zscan_charge"); net.WriteFloat(0); net.Send(owner)
 		net.Start("zscan_cooldown"); net.WriteFloat(SCAN_COOLDOWN); net.Send(owner)
@@ -159,6 +181,7 @@ function SWEP:StopScan(natural)
 		if self.Charging then
 			self.Charging = false
 			self.LastSec  = -1
+			StopSounds(owner)
 			if IsValid(owner) then
 				net.Start("zscan_charge"); net.WriteFloat(0); net.Send(owner)
 			end
@@ -169,6 +192,7 @@ function SWEP:StopScan(natural)
 	self.Charging = false
 	self.LastSec  = -1
 	self.Scanning = false
+	StopSounds(owner)   -- 切枪/丢枪/死亡中断：蓄力音与扫描音都立刻停
 
 	if self.ScanTimer then timer.Remove(self.ScanTimer) end
 	self.ScanTimer = nil
@@ -440,6 +464,7 @@ if SERVER then
 		-- 且 StopScan 在"仅蓄力未扫描"时会提前 return 不发复位包。
 		-- 因此无条件补发一次状态复位（幂等），保证客户端扫描/蓄力 HUD 立即清掉。
 		if IsValid(victim) then
+			StopSounds(victim)   -- 武器被转移时 StopScan 走不到，声音必须在这里兜底停掉
 			net.Start("zscan_state"); net.WriteBool(false); net.Send(victim)
 			net.Start("zscan_charge"); net.WriteFloat(0); net.Send(victim)
 		end
